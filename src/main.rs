@@ -1,17 +1,17 @@
 mod render;
 
+use render::RenderState;
 use tracing_subscriber::filter::LevelFilter;
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    window::{Window, WindowId},
+    window::{Icon, Window, WindowId},
 };
-use render::RenderState;
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_max_level(LevelFilter::DEBUG)
+        .with_max_level(LevelFilter::INFO)
         .init();
 
     let event_loop = EventLoop::new()?;
@@ -30,11 +30,24 @@ struct WyvApp<'a> {
 
 impl<'a> ApplicationHandler for WyvApp<'a> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let window = event_loop.create_window(Window::default_attributes().with_title("Wyv")).unwrap();
+        let window = event_loop
+            .create_window(
+                Window::default_attributes()
+                    .with_title("Wyv")
+                    .with_window_icon(Some(
+                        Icon::from_rgba(include_bytes!("icon.rgba").to_vec(), 16, 16).unwrap(),
+                    )),
+            )
+            .unwrap();
         self.state = Some(smol::block_on(RenderState::new(window)));
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
         let window = self.state.as_ref().unwrap().window();
 
         if window.id() == window_id {
