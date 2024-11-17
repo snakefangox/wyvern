@@ -11,8 +11,7 @@ pub struct RenderState<'a> {
     config: SurfaceConfiguration,
     size: PhysicalSize<u32>,
     render_pipeline: RenderPipeline,
-    vertex_buffer: Buffer,
-    index_buffer: Buffer,
+    mesh: Mesh,
     /// Window must be declared after surface so it gets dropped last
     window: Arc<Window>,
 }
@@ -28,8 +27,7 @@ impl<'a> RenderState<'a> {
         let surface_caps = surface.get_capabilities(&adapter);
         let config = Self::create_surface_config(size, surface_caps);
         let render_pipeline = Self::create_render_pipeline(&device, &config);
-        let vertex_buffer = Self::create_vertex_buffer(&device);
-        let index_buffer = Self::create_index_buffer(&device);
+        let mesh = test_draw_text(&device, size);
         surface.configure(&device, &config);
 
         Self {
@@ -39,8 +37,7 @@ impl<'a> RenderState<'a> {
             config,
             size,
             render_pipeline,
-            vertex_buffer,
-            index_buffer,
+            mesh,
             window: window_arc,
         }
     }
@@ -123,7 +120,7 @@ impl<'a> RenderState<'a> {
                 entry_point: Some("fs_main"),
                 targets: &[Some(ColorTargetState {
                     format: config.format,
-                    blend: Some(BlendState::REPLACE),
+                    blend: Some(BlendState::ALPHA_BLENDING),
                     write_mask: ColorWrites::ALL,
                 })],
                 compilation_options: PipelineCompilationOptions::default(),
@@ -132,12 +129,12 @@ impl<'a> RenderState<'a> {
                 topology: PrimitiveTopology::TriangleList,
                 strip_index_format: None,
                 front_face: FrontFace::Ccw,
-                cull_mode: Some(Face::Back),
+                cull_mode: None, //Some(Face::Back),
                 polygon_mode: PolygonMode::Fill,
                 unclipped_depth: false,
                 conservative: false,
             },
-            depth_stencil: None, // 1.
+            depth_stencil: None,
             multisample: MultisampleState {
                 count: 1,
                 mask: !0,
@@ -145,22 +142,6 @@ impl<'a> RenderState<'a> {
             },
             multiview: None,
             cache: None,
-        })
-    }
-
-    fn create_vertex_buffer(device: &Device) -> Buffer {
-        device.create_buffer_init(&util::BufferInitDescriptor {
-            label: Some("Vertex Buffer"),
-            contents: bytemuck::cast_slice(VERTICES),
-            usage: BufferUsages::VERTEX,
-        })
-    }
-
-    fn create_index_buffer(device: &Device) -> Buffer {
-        device.create_buffer_init(&util::BufferInitDescriptor {
-            label: Some("Index Buffer"),
-            contents: bytemuck::cast_slice(INDICES),
-            usage: BufferUsages::INDEX,
         })
     }
 
@@ -198,8 +179,8 @@ impl<'a> RenderState<'a> {
                     ops: Operations {
                         load: LoadOp::Clear(Color {
                             r: 0.12,
-                            g: 0.18,
-                            b: 0.25,
+                            g: 0.12,
+                            b: 0.12,
                             a: 1.0,
                         }),
                         store: StoreOp::Store,
@@ -211,9 +192,7 @@ impl<'a> RenderState<'a> {
             });
 
             render_pass.set_pipeline(&self.render_pipeline);
-            render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-            render_pass.set_index_buffer(self.index_buffer.slice(..), IndexFormat::Uint16);
-            render_pass.draw_indexed(0..INDICES.len() as u32, 0, 0..1);
+            self.mesh.draw_mesh(&mut render_pass);
         }
 
         self.queue.submit(std::iter::once(encoder.finish()));
@@ -231,12 +210,12 @@ impl<'a> RenderState<'a> {
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Vertex {
     position: [f32; 3],
-    color: [f32; 3],
+    color: [f32; 4],
 }
 
 impl Vertex {
     fn desc() -> VertexBufferLayout<'static> {
-        const ATTRIBUTES: [VertexAttribute; 2] = vertex_attr_array![0 => Float32x3, 1 => Float32x3];
+        const ATTRIBUTES: [VertexAttribute; 2] = vertex_attr_array![0 => Float32x3, 1 => Float32x4];
         VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as BufferAddress,
             step_mode: VertexStepMode::Vertex,
@@ -245,27 +224,107 @@ impl Vertex {
     }
 }
 
-const VERTICES: &[Vertex] = &[
-    Vertex {
-        position: [-0.0868241, 0.49240386, 0.0],
-        color: [0.5, 0.0, 0.5],
-    },
-    Vertex {
-        position: [-0.49513406, 0.06958647, 0.0],
-        color: [0.5, 0.0, 0.5],
-    },
-    Vertex {
-        position: [-0.21918549, -0.44939706, 0.0],
-        color: [0.5, 0.0, 0.5],
-    },
-    Vertex {
-        position: [0.35966998, -0.3473291, 0.0],
-        color: [0.5, 0.0, 0.5],
-    },
-    Vertex {
-        position: [0.44147372, 0.2347359, 0.0],
-        color: [0.5, 0.0, 0.5],
-    },
-];
+#[derive(Debug)]
+pub struct Mesh {
+    pub vertex_buffer: wgpu::Buffer,
+    pub index_buffer: wgpu::Buffer,
+    pub num_elements: u32,
+}
 
-const INDICES: &[u16] = &[0, 1, 4, 1, 2, 4, 2, 3, 4];
+#[derive(Debug, Default)]
+pub struct MeshBuilder {
+    vertices: Vec<Vertex>,
+    indices: Vec<u16>,
+}
+
+impl MeshBuilder {
+    pub fn add_quad(&mut self, x: f32, y: f32, width: f32, height: f32, color: Color) {
+        let color = [
+            color.r as f32,
+            color.g as f32,
+            color.b as f32,
+            color.a as f32,
+        ];
+        let i = self.vertices.len() as u16;
+
+        // Order: top left, top right, bottom left, bottom right
+        self.vertices.extend_from_slice(&[
+            Vertex {
+                position: [x, y, 0.0],
+                color,
+            },
+            Vertex {
+                position: [x + width, y, 0.0],
+                color,
+            },
+            Vertex {
+                position: [x, y - height, 0.0],
+                color,
+            },
+            Vertex {
+                position: [x + width, y - height, 0.0],
+                color,
+            },
+        ]);
+        self.indices
+            .extend_from_slice(&[i, i + 2, i + 3, i, i + 3, i + 1]);
+    }
+
+    pub fn build(self, device: &Device) -> Mesh {
+        Mesh {
+            vertex_buffer: device.create_buffer_init(&util::BufferInitDescriptor {
+                label: Some("Vertex Buffer"),
+                contents: bytemuck::cast_slice(&self.vertices),
+                usage: BufferUsages::VERTEX,
+            }),
+            index_buffer: device.create_buffer_init(&util::BufferInitDescriptor {
+                label: Some("Index Buffer"),
+                contents: bytemuck::cast_slice(&self.indices),
+                usage: BufferUsages::INDEX,
+            }),
+            num_elements: self.indices.len() as u32,
+        }
+    }
+}
+
+impl Mesh {
+    fn draw_mesh<'a>(&'a self, render_pass: &mut RenderPass<'a>) {
+        render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+        render_pass.set_index_buffer(self.index_buffer.slice(..), IndexFormat::Uint16);
+        render_pass.draw_indexed(0..self.num_elements, 0, 0..1);
+    }
+}
+
+fn test_draw_text(device: &Device, size: PhysicalSize<u32>) -> Mesh {
+    use cosmic_text::{Attrs, Buffer, Color, FontSystem, Metrics, Shaping, SwashCache};
+    let mut mesh = MeshBuilder::default();
+    let mut font_system = FontSystem::new();
+    let mut swash_cache = SwashCache::new();
+    let metrics = Metrics::new(26.0, 50.0);
+    let mut buffer = Buffer::new(&mut font_system, metrics);
+    let mut buffer = buffer.borrow_with(&mut font_system);
+    buffer.set_size(Some(size.width as f32), Some(size.height as f32));
+
+    let attrs = Attrs::new();
+    buffer.set_text("🦀 Holy shit! 🦀\nLove that for us!", attrs, Shaping::Advanced);
+    buffer.shape_until_scroll(true);
+    let text_color = Color::rgb(0xFF, 0xFF, 0xFF);
+    let width = size.width as f32 / 2.0;
+    let height = size.height as f32 / 2.0;
+
+    buffer.draw(&mut swash_cache, text_color, |x, y, w, h, color| {
+        let x = (x as f32 / width) - 1.0;
+        let y = 1.0 - (y as f32 / height);
+        let w = w as f32 / width;
+        let h = h as f32 / height;
+        let color = wgpu::Color {
+            r: color.r() as f64 / 256.0,
+            g: color.g() as f64 / 256.0,
+            b: color.b() as f64 / 256.0,
+            a: color.a() as f64 / 256.0,
+        };
+        mesh.add_quad(x, y, w, h, color);
+    });
+
+    mesh.build(device)
+}

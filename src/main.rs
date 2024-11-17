@@ -30,7 +30,7 @@ struct WyvApp<'a> {
 
 impl<'a> ApplicationHandler for WyvApp<'a> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let window = event_loop.create_window(Window::default_attributes().with_title("Hello!")).unwrap();
+        let window = event_loop.create_window(Window::default_attributes().with_title("Wyv")).unwrap();
         self.state = Some(smol::block_on(RenderState::new(window)));
     }
 
