@@ -46,7 +46,9 @@ impl<'a> ApplicationHandler for WyvApp<'a> {
                     self.state.as_mut().unwrap().resize(physical_size);
                 }
                 WindowEvent::RedrawRequested => {
-                    self.state.as_mut().unwrap().render().unwrap();
+                    if let Err(e) = self.state.as_mut().unwrap().render() {
+                        tracing::error!("Render error: {:?}", e);
+                    }
                 }
                 _ => {}
             }
