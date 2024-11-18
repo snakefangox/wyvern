@@ -1,4 +1,5 @@
 mod render;
+mod text;
 
 use render::RenderState;
 use tracing_subscriber::filter::LevelFilter;
@@ -59,6 +60,7 @@ impl<'a> ApplicationHandler for WyvApp<'a> {
                     self.state.as_mut().unwrap().resize(physical_size);
                 }
                 WindowEvent::RedrawRequested => {
+                    self.state.as_mut().unwrap().draw_text("Hello!\nGod fucking damn it that's sick!\nArg => String\na1 == a2");
                     if let Err(e) = self.state.as_mut().unwrap().render() {
                         tracing::error!("Render error: {:?}", e);
                     }

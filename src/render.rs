@@ -4,6 +4,8 @@ use util::DeviceExt as _;
 use wgpu::*;
 use winit::{dpi::PhysicalSize, window::Window};
 
+use crate::text::TextRenderer;
+
 pub struct RenderState<'a> {
     surface: Surface<'a>,
     device: Device,
@@ -11,7 +13,8 @@ pub struct RenderState<'a> {
     config: SurfaceConfiguration,
     size: PhysicalSize<u32>,
     render_pipeline: RenderPipeline,
-    mesh: Mesh,
+    text_renderer: TextRenderer,
+    mesh: Option<Mesh>,
     /// Window must be declared after surface so it gets dropped last
     window: Arc<Window>,
 }
@@ -27,7 +30,8 @@ impl<'a> RenderState<'a> {
         let surface_caps = surface.get_capabilities(&adapter);
         let config = Self::create_surface_config(size, surface_caps);
         let render_pipeline = Self::create_render_pipeline(&device, &config);
-        let mesh = test_draw_text(&device, size);
+        let text_renderer = TextRenderer::new();
+        let mesh = None;
         surface.configure(&device, &config);
 
         Self {
@@ -37,6 +41,7 @@ impl<'a> RenderState<'a> {
             config,
             size,
             render_pipeline,
+            text_renderer,
             mesh,
             window: window_arc,
         }
@@ -178,9 +183,9 @@ impl<'a> RenderState<'a> {
                     resolve_target: None,
                     ops: Operations {
                         load: LoadOp::Clear(Color {
-                            r: 0.12,
-                            g: 0.12,
-                            b: 0.12,
+                            r: 0.025,
+                            g: 0.05,
+                            b: 0.05,
                             a: 1.0,
                         }),
                         store: StoreOp::Store,
@@ -192,13 +197,19 @@ impl<'a> RenderState<'a> {
             });
 
             render_pass.set_pipeline(&self.render_pipeline);
-            self.mesh.draw_mesh(&mut render_pass);
+            if let Some(mesh) = self.mesh.as_mut() {
+                mesh.draw_mesh(&mut render_pass);
+            }
         }
 
         self.queue.submit(std::iter::once(encoder.finish()));
         output.present();
 
         Ok(())
+    }
+
+    pub fn draw_text(&mut self, text: &str) {
+        self.mesh = Some(self.text_renderer.draw_text(&self.device, self.size, text));
     }
 
     pub fn window(&self) -> &Window {
@@ -295,36 +306,4 @@ impl Mesh {
     }
 }
 
-fn test_draw_text(device: &Device, size: PhysicalSize<u32>) -> Mesh {
-    use cosmic_text::{Attrs, Buffer, Color, FontSystem, Metrics, Shaping, SwashCache};
-    let mut mesh = MeshBuilder::default();
-    let mut font_system = FontSystem::new();
-    let mut swash_cache = SwashCache::new();
-    let metrics = Metrics::new(26.0, 50.0);
-    let mut buffer = Buffer::new(&mut font_system, metrics);
-    let mut buffer = buffer.borrow_with(&mut font_system);
-    buffer.set_size(Some(size.width as f32), Some(size.height as f32));
 
-    let attrs = Attrs::new();
-    buffer.set_text("🦀 Holy shit! 🦀\nLove that for us!", attrs, Shaping::Advanced);
-    buffer.shape_until_scroll(true);
-    let text_color = Color::rgb(0xFF, 0xFF, 0xFF);
-    let width = size.width as f32 / 2.0;
-    let height = size.height as f32 / 2.0;
-
-    buffer.draw(&mut swash_cache, text_color, |x, y, w, h, color| {
-        let x = (x as f32 / width) - 1.0;
-        let y = 1.0 - (y as f32 / height);
-        let w = w as f32 / width;
-        let h = h as f32 / height;
-        let color = wgpu::Color {
-            r: color.r() as f64 / 256.0,
-            g: color.g() as f64 / 256.0,
-            b: color.b() as f64 / 256.0,
-            a: color.a() as f64 / 256.0,
-        };
-        mesh.add_quad(x, y, w, h, color);
-    });
-
-    mesh.build(device)
-}
