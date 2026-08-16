@@ -7,15 +7,15 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug executable 'wyv'",
+            "name": "Debug executable 'wyvern'",
             "cargo": {
                 "args": [
                     "build",
-                    "--bin=wyv",
-                    "--package=wyv"
+                    "--bin=wyvern",
+                    "--package=wyvern"
                 ],
                 "filter": {
-                    "name": "wyv",
+                    "name": "wyvern",
                     "kind": "bin"
                 }
             },
@@ -25,16 +25,16 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug unit tests in executable 'wyv'",
+            "name": "Debug unit tests in executable 'wyvern'",
             "cargo": {
                 "args": [
                     "test",
                     "--no-run",
-                    "--bin=wyv",
-                    "--package=wyv"
+                    "--bin=wyvern",
+                    "--package=wyvern"
                 ],
                 "filter": {
-                    "name": "wyv",
+                    "name": "wyvern",
                     "kind": "bin"
                 }
             },
