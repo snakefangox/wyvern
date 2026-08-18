@@ -9,7 +9,7 @@ use winit::{
     window::{Icon, Window, WindowId},
 };
 
-use crate::{WyvError, engine::WyvEngine, renderer::RenderState};
+use crate::{engine::WyvEngine, renderer::RenderState, WyvError};
 
 pub struct WyvernApp<'a> {
     state: Option<RenderState<'a>>,
@@ -52,6 +52,7 @@ impl<'a> ApplicationHandler for WyvernApp<'a> {
             Some(Color::rgb(69, 34, 109)),
             "Hello!\nGod fucking damn it that's sick!\nArg => String\na1 == a2\n\u{f0c5}",
         );
+        eat_err(self.engine.init());
     }
 
     fn window_event(
@@ -94,11 +95,20 @@ impl<'a> WyvernApp<'a> {
     pub fn handle_key_event(&mut self, event: KeyEvent) {
         if event.state == ElementState::Pressed {
             match event.logical_key {
-                Key::Character(c) => (), // self
-                //.engine
-                //.emit("key", &list!(c.to_string().into()).unwrap()),
+                Key::Character(c) => {
+                    if let Some(e) = self.engine.emit("key", c.to_string()).err() {
+                        tracing::warn!("Error on key: {e}")
+                    }
+                }
                 Key::Named(_) | Key::Unidentified(_) | Key::Dead(_) => (),
             }
         }
+    }
+}
+
+fn eat_err<E: Into<WyvError>>(r: Result<(), E>) {
+    match r {
+        Ok(_) => (),
+        Err(e) => tracing::error!("{:#}", e.into()),
     }
 }

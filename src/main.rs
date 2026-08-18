@@ -33,7 +33,7 @@ fn run() -> Result<(), WyvError> {
 pub enum WyvError {
     #[error("fatal application error {0}")]
     ApplicationErr(#[from] std::io::Error),
-    #[error("Scripting error: {0}")]
+    #[error("{0}")]
     ScriptError(#[from] mlua::Error),
     #[error("Event loop error: {0}")]
     EventLoopError(#[from] winit::error::EventLoopError),
